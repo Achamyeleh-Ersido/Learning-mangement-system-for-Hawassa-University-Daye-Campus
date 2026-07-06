@@ -4,6 +4,8 @@ import { authOptions } from "@/lib/auth"
 import { dbConnect } from "@/lib/dbConnect"
 import { Submission } from "@/models/submission"
 import { Assignment } from "@/models/assignment"
+import { Course } from "@/models/course"
+import { notifyUser } from "@/lib/notifications"
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions)
@@ -21,6 +23,25 @@ export async function POST(req: NextRequest) {
     fileUrl,
     graded: false,
   })
+
+  // Notify the teacher about the new submission
+  try {
+    const assignment = await Assignment.findById(assignmentId).populate("courseId", "teacher name").lean()
+    if (assignment?.courseId?.teacher) {
+      await notifyUser({
+        userId: assignment.courseId.teacher.toString(),
+        userRole: "teacher",
+        type: "assignment_submitted",
+        title: `New assignment submission`,
+        body: `A student has submitted an assignment for "${assignment.title}" in "${assignment.courseId.name}"`,
+        link: `/teacher/courses/${assignment.courseId._id}/assignments`,
+        courseId: assignment.courseId._id.toString(),
+        data: { assignmentId, submissionId: submission._id.toString() },
+      })
+    }
+  } catch (error) {
+    console.error("Failed to notify teacher about assignment submission:", error)
+  }
 
   return NextResponse.json(submission)
 }

@@ -9,6 +9,12 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "marketplace.canva.com" },
       { protocol: "https", hostname: "images.unsplash.com" },
       { protocol: "https", hostname: "static-cse.canva.com" },
+            {
+        protocol: "https",
+        hostname: "plus.unsplash.com",
+      },
+
+       
     ],
   },
   typescript: {

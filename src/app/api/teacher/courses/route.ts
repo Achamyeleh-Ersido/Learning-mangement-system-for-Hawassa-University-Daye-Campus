@@ -19,16 +19,16 @@ export async function GET() {
 
     // Fetch courses created by the logged-in teacher
     const courses = await Course.find({ 
-      teacher: session.user.id,
-      isPublished: true 
+      teacher: session.user.id
     })
       .select('_id name description price')
       .sort({ createdAt: -1 })
       .lean()
 
-    // Serialize the courses data
+    // Serialize the courses data and preserve compatibility with title-based UI
     const serializedCourses = courses.map(course => ({
       _id: course._id.toString(),
+      title: course.name,
       name: course.name,
       description: course.description,
       price: course.price

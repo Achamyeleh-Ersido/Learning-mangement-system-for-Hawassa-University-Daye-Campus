@@ -5,6 +5,7 @@ import { Review, reviewValidationSchema } from "@/models/review"; // Import vali
 import { Student } from "@/models/student";
 import { Course } from "@/models/course";
 import { authOptions } from "@/lib/auth";
+import { notifyUser } from "@/lib/notifications";
 
 interface PopulatedStudent {
   _id: string | { toString: () => string };
@@ -105,6 +106,24 @@ export async function POST(request: NextRequest) {
       student: session.user.id,
       course: courseId,
     });
+
+    // Notify the teacher about the new review
+    try {
+      if (course.teacher) {
+        await notifyUser({
+          userId: course.teacher.toString(),
+          userRole: "teacher",
+          type: "course_reviewed",
+          title: `New course review`,
+          body: `Your course "${course.name}" received a ${rating}-star review`,
+          link: `/teacher/reviews`,
+          courseId: courseId,
+          data: { reviewId: review._id.toString() },
+        })
+      }
+    } catch (error) {
+      console.error("Failed to notify teacher about new review:", error)
+    }
 
     const populatedReview = await Review.findById(review._id)
       .populate("student", "name")

@@ -5,9 +5,12 @@ import { dbConnect } from "@/lib/dbConnect"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { Student } from "@/models/student"
+import { Course } from "@/models/course"
 import { CourseProgress } from "@/models/course-progress"
 import { recalculateAndSaveCourseProgress } from "@/lib/course-progress"
 import { ensureCertificateIssued } from "@/lib/certificate-service"
+import { upsertCourseQuizProgress } from "@/lib/quiz-progress"
+import { notifyUser } from "@/lib/notifications"
 
 function toIdString(id: unknown) {
   if (typeof id === "string") return id
@@ -115,6 +118,7 @@ export async function POST(req: Request, { params }: { params: { quizId: string 
 
     const status = needsManual ? "pending_manual_grading" : "graded"
 
+    const submittedAt = new Date()
     const attempt = await QuizAttempt.create({
       quiz: params.quizId,
       course: quiz.course,
@@ -127,10 +131,19 @@ export async function POST(req: Request, { params }: { params: { quizId: string 
       scorePercent,
       passed,
       startedAt: startedAt ? new Date(startedAt) : undefined,
-      submittedAt: new Date(),
+      submittedAt,
       durationSeconds: typeof durationSeconds === "number" ? durationSeconds : undefined,
       gradedAt: status === "graded" ? new Date() : undefined,
     })
+
+    await upsertCourseQuizProgress(
+      session.user.id,
+      toIdString(quiz.course),
+      params.quizId,
+      scorePercent,
+      passed,
+      submittedAt
+    )
 
     // Progress update (only when objectively graded and passed)
     if (passed) {
@@ -142,6 +155,27 @@ export async function POST(req: Request, { params }: { params: { quizId: string 
       const progress = await recalculateAndSaveCourseProgress(session.user.id, toIdString(quiz.course))
       if (progress?.isComplete) {
         await ensureCertificateIssued(session.user.id, toIdString(quiz.course))
+      }
+    }
+
+    // Notify teacher if manual grading is needed
+    if (needsManual) {
+      try {
+        const course = await Course.findById(toIdString(quiz.course)).select("teacher name").lean()
+        if (course?.teacher) {
+          await notifyUser({
+            userId: course.teacher.toString(),
+            userRole: "teacher",
+            type: "quiz_submitted",
+            title: `Quiz submission needs grading`,
+            body: `A student has submitted "${quiz.title}" in "${course.name}" that requires manual grading`,
+            link: `/teacher/courses/${course._id}/quizzes`,
+            courseId: course._id.toString(),
+            data: { quizId: params.quizId, attemptId: attempt._id.toString() },
+          })
+        }
+      } catch (error) {
+        console.error("Failed to notify teacher about quiz submission:", error)
       }
     }
 

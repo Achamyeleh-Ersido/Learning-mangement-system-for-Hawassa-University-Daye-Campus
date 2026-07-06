@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { Course } from "@/models/course";
 import { Student } from "@/models/student";
+import { notifyUser } from "@/lib/notifications";
 
 // POST - Create a new refund request
 export async function POST(req: NextRequest) {
@@ -117,6 +118,24 @@ export async function POST(req: NextRequest) {
     // Create refund request
     const refundRequest = await RequestRefund.create(parseResult.data);
     console.log("Refund request created:", refundRequest._id);
+
+    // Notify the teacher about the refund request
+    try {
+      if (course.teacher) {
+        await notifyUser({
+          userId: course.teacher.toString(),
+          userRole: "teacher",
+          type: "refund_requested",
+          title: `Refund request received`,
+          body: `A student has requested a refund for "${course.name}"`,
+          link: `/teacher/dashboard`,
+          courseId: courseId,
+          data: { refundRequestId: refundRequest._id.toString() },
+        })
+      }
+    } catch (error) {
+      console.error("Failed to notify teacher about refund request:", error)
+    }
 
     // Populate the created request with course and student details
     const populatedRequest = await RequestRefund.findById(refundRequest._id)

@@ -10,6 +10,7 @@ import { z } from "zod"
 import crypto from "crypto"
 import Razorpay from "razorpay"
 import { authOptions } from "@/lib/auth"
+import { notifyUser } from "@/lib/notifications"
 
 if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
   throw new Error("RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must be set in environment variables")
@@ -290,6 +291,11 @@ export async function PUT(req: Request) {
       return NextResponse.json({ message: "User mismatch in payment verification" }, { status: 403 })
     }
 
+    const course = await Course.findById(orderCourseId)
+    if (!course) {
+      return NextResponse.json({ message: "Course not found" }, { status: 404 })
+    }
+
     // Create payment record with all applied discounts
     const paymentData = {
       student: orderUserId,
@@ -317,6 +323,23 @@ export async function PUT(req: Request) {
         totalStudents: 1
       }
     })
+
+    try {
+      if (course.teacher) {
+        await notifyUser({
+          userId: course.teacher.toString(),
+          userRole: "teacher",
+          type: "course_enrolled",
+          title: `New paid enrollment in ${course.name}`,
+          body: `${session.user.name || "A student"} completed enrollment in your course.`,
+          link: `/teacher/courses/${course._id}`,
+          courseId: orderCourseId,
+          data: { studentId: orderUserId, courseId: orderCourseId, paymentId: payment._id.toString() },
+        })
+      }
+    } catch (error) {
+      console.error("Failed to notify teacher of paid enrollment:", error)
+    }
 
     // Get the created payment with populated fields for response
     const populatedPayment = await Payment.findById(payment._id)

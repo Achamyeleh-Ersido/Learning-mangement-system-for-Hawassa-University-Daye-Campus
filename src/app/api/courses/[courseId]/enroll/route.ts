@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth"
 import { dbConnect } from "@/lib/dbConnect"
 import { Course } from "@/models/course"
 import { Student } from "@/models/student"
+import { notifyUser } from "@/lib/notifications"
 
 export async function POST(request: NextRequest) {
   try {
@@ -102,6 +103,23 @@ export async function POST(request: NextRequest) {
     await Course.findByIdAndUpdate(courseId, {
       $addToSet: { studentsPurchased: session.user.id },
     })
+
+    try {
+      if (course.teacher) {
+        await notifyUser({
+          userId: course.teacher.toString(),
+          userRole: "teacher",
+          type: "course_enrolled",
+          title: `New enrollment in ${course.name}`,
+          body: `${session.user.name || "A student"} just enrolled in your course.`,
+          link: `/teacher/courses/${course._id}`,
+          courseId,
+          data: { studentId: session.user.id, courseId },
+        })
+      }
+    } catch (error) {
+      console.error("Failed to notify teacher of enrollment:", error)
+    }
 
     return NextResponse.json(
       {
